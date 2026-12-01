@@ -162,3 +162,30 @@ def test_parse_travelzoo_deals_filters_active_london_restaurants():
     assert deals[0]["title"] == "3-course lunch at Aqua Shard"
     assert deals[0]["price"] == "£39pp"
     assert deals[0]["url"] == "https://www.travelzoo.com/uk/local-deals/London/Restaurant/448647/"
+
+
+def test_parse_hot_dinners_first_table_and_timeout():
+    from src.fetch_dining import (
+        parse_first_table_london,
+        parse_hot_dinners_offers,
+        parse_timeout_restaurants,
+    )
+
+    hd_html = '<a href="/Offers/Hot-Dinners-Restaurant-Offers/canal-westbourne">50% off food at Canal</a>'
+    hd = parse_hot_dinners_offers(hd_html)
+    assert len(hd) == 1
+    assert hd[0]["source"] == "Hot Dinners"
+    assert hd[0]["price"] == "50% off"
+
+    ft_html = '<a href="/london/central/soho/aqua-kyoto">Aqua Kyoto</a>'
+    ft = parse_first_table_london(ft_html)
+    assert len(ft) == 1
+    assert ft[0]["source"] == "First Table"
+    assert "Aqua Kyoto" in ft[0]["title"]
+    assert ft[0]["location"] == "Soho, London"
+
+    to_html = '<a href="/london/restaurants/best-restaurants-in-london"><div><h3>The best restaurants in London</h3></div></a>'
+    to_items = parse_timeout_restaurants(to_html)
+    assert len(to_items) == 1
+    assert to_items[0]["source"] == "TimeOut London"
+    assert to_items[0]["title"] == "The best restaurants in London"

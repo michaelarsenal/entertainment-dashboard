@@ -934,12 +934,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     let diningQuery = '';
+    let diningSource = 'all';
 
     function renderDiningTab() {
       const q = diningQuery.toLowerCase().trim();
+      const sources = ['all', 'Travelzoo UK', 'Hot Dinners', 'First Table', 'TimeOut London'];
       const deals = (DINING_DATA || []).filter(d => {
+        if (diningSource !== 'all' && d.source !== diningSource) return false;
         if (!q) return true;
-        return `${d.title} ${d.location} ${d.price} ${d.when}`.toLowerCase().includes(q);
+        return `${d.source} ${d.title} ${d.location} ${d.price} ${d.when}`.toLowerCase().includes(q);
       });
       const timeoutStatus = DINING_META?.sources?.timeout?.status || 'unknown';
       const timeoutUrl = DINING_META?.sources?.timeout?.url || 'https://checkout.timeout.com/deals/london/restaurants-food';
@@ -949,27 +952,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="space-y-4">
           <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <h2 class="text-sm font-bold">London Dining Deals <span class="ml-1.5 px-2 py-0.5 rounded text-[11px] bg-[var(--success)]/15 text-[var(--success)] border border-[var(--success)]/30">${DINING_DATA.length} Live Travelzoo Deals</span></h2>
+              <h2 class="text-sm font-bold">London Dining Deals &amp; Guides <span class="ml-1.5 px-2 py-0.5 rounded text-[11px] bg-[var(--success)]/15 text-[var(--success)] border border-[var(--success)]/30">${DINING_DATA.length} Live Items</span></h2>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-                Travelzoo London Restaurants auto-updates with each build.
+                Travelzoo UK, Hot Dinners Offers, First Table (50% off) &amp; TimeOut London roundups.
                 ${timeoutStatus === 'cloudflare_challenge'
-                  ? 'TimeOut Checkout uses a Cloudflare human check, so use the direct button to browse it.'
+                  ? 'TimeOut Checkout uses a Cloudflare human check—use the button to open it directly.'
                   : ''}
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
-              <a href="${travelzooUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-medium border border-[var(--border)] text-[var(--link)] hover:border-[var(--primary)]">Travelzoo London ↗</a>
-              <a href="${timeoutUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">TimeOut London Deals ↗</a>
+              <a href="${travelzooUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-medium border border-[var(--border)] text-[var(--link)] hover:border-[var(--primary)]">Travelzoo ↗</a>
+              <a href="${timeoutUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">TimeOut Deals ↗</a>
             </div>
           </div>
 
-          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${sources.map(s => `<button onclick="diningSource = '${s}'; render();" class="px-3 py-1 rounded-md text-xs font-medium border ${diningSource === s ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'bg-[var(--card)] border-[var(--border)]'}">${s === 'all' ? 'All Sources' : s}</button>`).join('')}
+            </div>
             <input
               type="text"
               value="${diningQuery.replace(/"/g, '&quot;')}"
-              placeholder="Filter London dining deals (e.g., Shard, Soho, steak, brunch, £35)..."
+              placeholder="Filter deals (e.g., Shard, Soho, 50%, £35)..."
               oninput="diningQuery = this.value; render();"
-              class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
+              class="flex-1 min-w-[200px] max-w-sm px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
             />
           </div>
 
