@@ -147,3 +147,18 @@ def test_is_uk_location_highlights_uk_events():
     # UK events are sorted first
     first_non_uk = next(i for i, e in enumerate(events) if not e["isUK"])
     assert all(e["isUK"] for e in events[:first_non_uk])
+
+
+def test_parse_travelzoo_deals_filters_active_london_restaurants():
+    from src.fetch_dining import parse_travelzoo_deals
+
+    sample = [
+        {"id": 1, "exp": False, "hdl": "3-course lunch at Aqua Shard", "prc": "£39pp", "whe": "London", "whn": "Mon-Fri", "url": "/uk/local-deals/London/Restaurant/448647/?searchGuid=abc"},
+        {"id": 2, "exp": True, "hdl": "Expired deal", "prc": "£20", "whe": "London", "whn": "Old", "url": "/uk/local-deals/London/Restaurant/111/"},
+        {"id": 3, "exp": False, "hdl": "Spurs football", "prc": "£175pp", "whe": "London", "whn": "Dec", "url": "/uk/local-deals/London/Other/448537/"},
+    ]
+    deals = parse_travelzoo_deals(sample)
+    assert len(deals) == 1
+    assert deals[0]["title"] == "3-course lunch at Aqua Shard"
+    assert deals[0]["price"] == "£39pp"
+    assert deals[0]["url"] == "https://www.travelzoo.com/uk/local-deals/London/Restaurant/448647/"

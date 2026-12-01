@@ -46,8 +46,11 @@ jobs:
       - name: Fetch Experiences & Points events
         run: python -m src.fetch_experiences --out data/experiences.json
 
+      - name: Fetch London Dining deals
+        run: python -m src.fetch_dining --out data/dining.json
+
       - name: Build static dashboard
-        run: python -m src.build_dashboard --data data/reviews.json --experiences data/experiences.json --out dist/index.html
+        run: python -m src.build_dashboard --data data/reviews.json --experiences data/experiences.json --dining data/dining.json --out dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

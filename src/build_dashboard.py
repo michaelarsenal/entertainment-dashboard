@@ -130,6 +130,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button data-tab="experiences" onclick="setTab('experiences')" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition">
         Experiences &amp; Points (UK)
       </button>
+      <button data-tab="dining" onclick="setTab('dining')" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition">
+        Dining (London Deals)
+      </button>
     </nav>
 
     <!-- Filters Bar -->
@@ -268,6 +271,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     const GENERATED_AT = '__GENERATED_AT__';
     const REVIEWS_DATA = __REVIEWS_JSON__;
     const EXPERIENCES_DATA = __EXPERIENCES_JSON__;
+    const DINING_DATA = __DINING_JSON__;
+    const DINING_META = __DINING_META_JSON__;
 
     let syncConfig = loadSyncConfig();
     consumeHashSync();
@@ -928,6 +933,76 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       `;
     }
 
+    let diningQuery = '';
+
+    function renderDiningTab() {
+      const q = diningQuery.toLowerCase().trim();
+      const deals = (DINING_DATA || []).filter(d => {
+        if (!q) return true;
+        return `${d.title} ${d.location} ${d.price} ${d.when}`.toLowerCase().includes(q);
+      });
+      const timeoutStatus = DINING_META?.sources?.timeout?.status || 'unknown';
+      const timeoutUrl = DINING_META?.sources?.timeout?.url || 'https://checkout.timeout.com/deals/london/restaurants-food';
+      const travelzooUrl = DINING_META?.sources?.travelzoo?.url || 'https://www.travelzoo.com/uk/deals/restaurants-london/';
+
+      return `
+        <div class="space-y-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold">London Dining Deals <span class="ml-1.5 px-2 py-0.5 rounded text-[11px] bg-[var(--success)]/15 text-[var(--success)] border border-[var(--success)]/30">${DINING_DATA.length} Live Travelzoo Deals</span></h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                Travelzoo London Restaurants auto-updates with each build.
+                ${timeoutStatus === 'cloudflare_challenge'
+                  ? 'TimeOut Checkout uses a Cloudflare human check, so use the direct button to browse it.'
+                  : ''}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <a href="${travelzooUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-medium border border-[var(--border)] text-[var(--link)] hover:border-[var(--primary)]">Travelzoo London ↗</a>
+              <a href="${timeoutUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">TimeOut London Deals ↗</a>
+            </div>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-2.5">
+            <input
+              type="text"
+              value="${diningQuery.replace(/"/g, '&quot;')}"
+              placeholder="Filter London dining deals (e.g., Shard, Soho, steak, brunch, £35)..."
+              oninput="diningQuery = this.value; render();"
+              class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
+            />
+          </div>
+
+          ${deals.length === 0 ? `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-8 text-center text-xs text-[var(--muted-foreground)]">
+              No dining deals match your filter.
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              ${deals.map(d => `
+                <article class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col justify-between gap-2.5 hover:border-[var(--primary)]/60 transition">
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)]">${d.source}</span>
+                      ${d.price ? `<span class="px-2 py-0.5 rounded text-xs font-bold bg-[var(--warning)]/20 text-[var(--warning)] border border-[var(--warning)]/40">${d.price}</span>` : ''}
+                    </div>
+                    <h3 class="text-sm font-bold leading-snug"><a href="${d.url}" target="_blank" rel="noopener noreferrer" class="hover:underline">${d.title}</a></h3>
+                    <div class="text-[11px] text-[var(--muted-foreground)] space-y-0.5 pt-0.5">
+                      <div><strong class="text-[var(--foreground)]">Location:</strong> ${d.location}</div>
+                      <div><strong class="text-[var(--foreground)]">Valid:</strong> ${d.when}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
+                    <a href="${d.url}" target="_blank" rel="noopener noreferrer" class="font-medium text-[var(--link)] hover:underline">View Deal ↗</a>
+                  </div>
+                </article>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
     function render() {
       populatePlatformFilter();
       renderStats();
@@ -943,6 +1018,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       else if (state.activeTab === 'reminders') main.innerHTML = renderRemindersTab();
       else if (state.activeTab === 'watchlist') main.innerHTML = renderWatchlistTab();
       else if (state.activeTab === 'experiences') main.innerHTML = renderExperiencesTab();
+      else if (state.activeTab === 'dining') main.innerHTML = renderDiningTab();
     }
 
     render();
@@ -972,8 +1048,13 @@ def _compact_item(r: dict) -> dict:
     }
 
 
-def build_dashboard(data_path: Path, out_path: Path, experiences_path: Path | None = None) -> Path:
-    """Render static HTML dashboard and machine-readable JSON endpoints from reviews & experiences JSON."""
+def build_dashboard(
+    data_path: Path,
+    out_path: Path,
+    experiences_path: Path | None = None,
+    dining_path: Path | None = None,
+) -> Path:
+    """Render static HTML dashboard and machine-readable JSON endpoints."""
     payload = json.loads(data_path.read_text(encoding="utf-8"))
     reviews = payload.get("reviews") or []
     generated_at = payload.get("generatedAt") or "2026-11-25"
@@ -987,9 +1068,17 @@ def build_dashboard(data_path: Path, out_path: Path, experiences_path: Path | No
         exp_payload = json.loads(experiences_path.read_text(encoding="utf-8"))
         experiences = exp_payload.get("events") or []
 
+    dining_payload = {}
+    dining_deals: list[dict] = []
+    if dining_path and dining_path.exists():
+        dining_payload = json.loads(dining_path.read_text(encoding="utf-8"))
+        dining_deals = dining_payload.get("deals") or []
+
     html_out = (
         HTML_TEMPLATE.replace("__REVIEWS_JSON__", json.dumps(reviews))
         .replace("__EXPERIENCES_JSON__", json.dumps(experiences))
+        .replace("__DINING_JSON__", json.dumps(dining_deals))
+        .replace("__DINING_META_JSON__", json.dumps({"sources": dining_payload.get("sources") or {}}))
         .replace("__GENERATED_AT__", generated_at)
         .replace("__LOOKBACK_DAYS__", lookback_days)
         .replace("__MODE_BADGE__", mode_badge)
@@ -1003,6 +1092,8 @@ def build_dashboard(data_path: Path, out_path: Path, experiences_path: Path | No
     (api_dir / "reviews.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     if exp_payload:
         (api_dir / "experiences.json").write_text(json.dumps(exp_payload, indent=2), encoding="utf-8")
+    if dining_payload:
+        (api_dir / "dining.json").write_text(json.dumps(dining_payload, indent=2), encoding="utf-8")
 
     ref_date = date.fromisoformat(generated_at)
     cutoff_7 = (ref_date - timedelta(days=7)).isoformat()
@@ -1029,6 +1120,8 @@ def build_dashboard(data_path: Path, out_path: Path, experiences_path: Path | No
         "upcomingTopRated": upcoming[:25],
         "ukExperiencesCount": len(uk_experiences),
         "ukExperiences": uk_experiences,
+        "diningDealsCount": len(dining_deals),
+        "topDiningDeals": dining_deals[:25],
     }
     (api_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
@@ -1039,9 +1132,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build entertainment dashboard HTML.")
     parser.add_argument("--data", type=Path, default=Path("data/reviews.json"), help="Input JSON path.")
     parser.add_argument("--experiences", type=Path, default=Path("data/experiences.json"), help="Input experiences JSON path.")
+    parser.add_argument("--dining", type=Path, default=Path("data/dining.json"), help="Input dining deals JSON path.")
     parser.add_argument("--out", type=Path, default=Path("dist/index.html"), help="Output HTML path.")
     args = parser.parse_args()
-    out = build_dashboard(args.data, args.out, args.experiences)
+    out = build_dashboard(args.data, args.out, args.experiences, args.dining)
     print(f"Built dashboard at {out}")
 
 
