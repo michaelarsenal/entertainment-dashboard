@@ -98,6 +98,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <button id="sync-btn" onclick="openSyncModal()" class="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition">
+          ☁️ Sync Off
+        </button>
         <button onclick="toggleTheme()" class="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition">
           Toggle Theme
         </button>
@@ -219,15 +222,219 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Cross-Device Sync Modal -->
+  <div id="sync-modal" class="fixed inset-0 bg-black/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold">Cross-Device Sync (Desktop ↔ Android)</h3>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Syncs your Watchlist, Seen status, Ratings, Notes &amp; Archive via a private GitHub Gist.</p>
+        </div>
+        <button onclick="closeSyncModal()" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">GitHub Token (Gist permission)</label>
+          <input id="sync-token-input" type="password" placeholder="ghp_... or github_pat_..." class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[var(--background)] border border-[var(--border)]" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Private Gist ID (leave blank to auto-create)</label>
+          <input id="sync-gist-input" type="text" placeholder="Auto-created on first sync" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[var(--background)] border border-[var(--border)]" />
+        </div>
+        <div id="sync-modal-status" class="text-xs text-[var(--muted-foreground)]"></div>
+        <div id="sync-mobile-box" class="hidden pt-1">
+          <button onclick="copyMobileSyncLink()" class="w-full px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--warning)] text-[var(--warning)] hover:bg-[var(--warning)]/10">
+            📱 Copy One-Tap Android Sync Link
+          </button>
+          <p class="text-[11px] text-[var(--muted-foreground)] mt-1">Open this link once on your Android browser to link it automatically.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-[var(--border)]">
+        <button onclick="disconnectSync()" class="text-xs text-[var(--error)] hover:underline">Disconnect</button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeSyncModal()" class="px-3 py-1.5 rounded-md text-xs border border-[var(--border)]">Close</button>
+          <button onclick="saveSyncSettings()" class="px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">Save &amp; Sync Now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = 'guardian_entertainment_dashboard_v1';
+    const SYNC_KEY = 'guardian_entertainment_sync_v1';
+    const SYNC_FILENAME = 'entertainment-watchlist-sync.json';
     const GENERATED_AT = '__GENERATED_AT__';
     const REVIEWS_DATA = __REVIEWS_JSON__;
     const EXPERIENCES_DATA = __EXPERIENCES_JSON__;
 
+    let syncConfig = loadSyncConfig();
+    consumeHashSync();
     let state = loadState();
     let editingId = null;
     let modalRating = 0;
+    let syncTimer = null;
+
+    function loadSyncConfig() {
+      try {
+        const raw = localStorage.getItem(SYNC_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { token: '', gistId: '' };
+    }
+
+    function saveSyncConfig() {
+      try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncConfig)); } catch (e) {}
+    }
+
+    function consumeHashSync() {
+      if (window.location.hash && window.location.hash.includes('sync=')) {
+        const params = new URLSearchParams(window.location.hash.slice(1));
+        const token = params.get('sync') || '';
+        const gistId = params.get('gist') || '';
+        if (token && gistId) {
+          syncConfig = { token, gistId };
+          saveSyncConfig();
+        }
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+
+    function setSyncBadge(text, isError = false) {
+      const btn = document.getElementById('sync-btn');
+      if (!btn) return;
+      btn.textContent = text;
+      btn.style.borderColor = isError ? 'var(--error)' : (syncConfig.token && syncConfig.gistId ? 'var(--success)' : 'var(--border)');
+    }
+
+    function mergeItems(localItems, remoteItems) {
+      const merged = { ...localItems };
+      for (const [id, rItem] of Object.entries(remoteItems || {})) {
+        const lItem = merged[id];
+        if (!lItem || (rItem.updatedAt || '') > (lItem.updatedAt || '')) {
+          merged[id] = rItem;
+        }
+      }
+      return merged;
+    }
+
+    async function ensureGist() {
+      if (syncConfig.gistId) return syncConfig.gistId;
+      const resp = await fetch('https://api.github.com/gists', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${syncConfig.token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          description: 'Entertainment Dashboard Cross-Device Watchlist Sync',
+          public: false,
+          files: { [SYNC_FILENAME]: { content: JSON.stringify({ updatedAt: new Date().toISOString(), items: state.items }, null, 2) } }
+        })
+      });
+      if (!resp.ok) throw new Error(`Gist create failed (${resp.status})`);
+      const data = await resp.json();
+      syncConfig.gistId = data.id;
+      saveSyncConfig();
+      return syncConfig.gistId;
+    }
+
+    async function syncPull(pushAfterMerge = false) {
+      if (!syncConfig.token) { setSyncBadge('☁️ Sync Off'); return; }
+      try {
+        setSyncBadge('☁️ Syncing...');
+        const gistId = await ensureGist();
+        const resp = await fetch(`https://api.github.com/gists/${gistId}`, {
+          headers: { 'Authorization': `Bearer ${syncConfig.token}`, 'Accept': 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (!resp.ok) throw new Error(`Sync failed (${resp.status})`);
+        const gist = await resp.json();
+        const file = gist.files?.[SYNC_FILENAME] || Object.values(gist.files || {})[0];
+        if (file?.content) {
+          const remote = JSON.parse(file.content);
+          state.items = mergeItems(state.items, remote.items || {});
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          render();
+        }
+        if (pushAfterMerge) await syncPush();
+        else setSyncBadge(`☁️ Synced ${new Date().toTimeString().slice(0, 5)}`);
+      } catch (err) {
+        setSyncBadge('⚠️ Sync Error', true);
+        const statusEl = document.getElementById('sync-modal-status');
+        if (statusEl) statusEl.textContent = err.message;
+      }
+    }
+
+    async function syncPush() {
+      if (!syncConfig.token) return;
+      try {
+        setSyncBadge('☁️ Saving...');
+        const gistId = await ensureGist();
+        const resp = await fetch(`https://api.github.com/gists/${gistId}`, {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${syncConfig.token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            files: { [SYNC_FILENAME]: { content: JSON.stringify({ updatedAt: new Date().toISOString(), items: state.items }, null, 2) } }
+          })
+        });
+        if (!resp.ok) throw new Error(`Push failed (${resp.status})`);
+        setSyncBadge(`☁️ Synced ${new Date().toTimeString().slice(0, 5)}`);
+      } catch (err) {
+        setSyncBadge('⚠️ Sync Error', true);
+      }
+    }
+
+    function scheduleSyncPush() {
+      if (!syncConfig.token) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => syncPush(), 600);
+    }
+
+    function openSyncModal() {
+      document.getElementById('sync-token-input').value = syncConfig.token || '';
+      document.getElementById('sync-gist-input').value = syncConfig.gistId || '';
+      document.getElementById('sync-modal-status').textContent = syncConfig.gistId ? `Connected to Gist ${syncConfig.gistId}` : '';
+      document.getElementById('sync-mobile-box').classList.toggle('hidden', !(syncConfig.token && syncConfig.gistId));
+      const m = document.getElementById('sync-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeSyncModal() {
+      const m = document.getElementById('sync-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    async function saveSyncSettings() {
+      syncConfig.token = document.getElementById('sync-token-input').value.trim();
+      syncConfig.gistId = document.getElementById('sync-gist-input').value.trim();
+      saveSyncConfig();
+      if (!syncConfig.token) { setSyncBadge('☁️ Sync Off'); closeSyncModal(); return; }
+      await syncPull(true);
+      document.getElementById('sync-gist-input').value = syncConfig.gistId || '';
+      document.getElementById('sync-modal-status').textContent = syncConfig.gistId ? `Synced with Gist ${syncConfig.gistId}` : '';
+      document.getElementById('sync-mobile-box').classList.toggle('hidden', !(syncConfig.token && syncConfig.gistId));
+    }
+
+    function disconnectSync() {
+      syncConfig = { token: '', gistId: '' };
+      saveSyncConfig();
+      setSyncBadge('☁️ Sync Off');
+      closeSyncModal();
+    }
+
+    function copyMobileSyncLink() {
+      const base = window.location.origin + window.location.pathname;
+      const link = `${base}#sync=${encodeURIComponent(syncConfig.token)}&gist=${encodeURIComponent(syncConfig.gistId)}`;
+      navigator.clipboard?.writeText(link);
+      document.getElementById('sync-modal-status').textContent = 'Mobile sync link copied! Open it once on your Android browser.';
+    }
 
     function loadState() {
       try {
@@ -240,8 +447,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       return { activeTab: 'reviews', watchlistFilter: 'all', expSource: 'all', expUkOnly: false, items: {} };
     }
 
-    function saveState() {
+    function saveState(syncRemote = false) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      if (syncRemote) scheduleSyncPush();
     }
 
     function toggleTheme() {
@@ -339,33 +547,47 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       URL.revokeObjectURL(url);
     }
 
+    function activeItem(id) {
+      const it = state.items[id];
+      return (it && !it.deleted) ? it : null;
+    }
+
     function quickToggleWatchlist(id) {
-      if (state.items[id]) { openModal(id); return; }
+      if (activeItem(id)) { openModal(id); return; }
       const item = REVIEWS_DATA.find(r => r.id === id);
       state.items[id] = {
         status: 'watchlist', myRating: 0, note: '',
         reminderDate: item?.ticketEvent?.date || item?.releaseDate || '',
-        reminderLabel: item?.ticketEvent ? `${item.ticketEvent.type} (${item.ticketEvent.venue})` : 'Release Date'
+        reminderLabel: item?.ticketEvent ? `${item.ticketEvent.type} (${item.ticketEvent.venue})` : 'Release Date',
+        updatedAt: new Date().toISOString()
       };
-      saveState(); render();
+      saveState(true); render();
     }
 
     function quickMarkSeen(id) {
-      if (!state.items[id]) state.items[id] = { status: 'seen', myRating: 0, note: '', reminderDate: '', reminderLabel: '' };
-      else state.items[id].status = state.items[id].status === 'seen' ? 'watchlist' : 'seen';
-      saveState(); render();
+      const cur = activeItem(id);
+      if (!cur) state.items[id] = { status: 'seen', myRating: 0, note: '', reminderDate: '', reminderLabel: '', updatedAt: new Date().toISOString() };
+      else {
+        state.items[id].status = cur.status === 'seen' ? 'watchlist' : 'seen';
+        state.items[id].updatedAt = new Date().toISOString();
+      }
+      saveState(true); render();
     }
 
     function quickArchive(id) {
-      if (!state.items[id]) state.items[id] = { status: 'archived', myRating: 0, note: '', reminderDate: '', reminderLabel: '' };
-      else state.items[id].status = state.items[id].status === 'archived' ? 'watchlist' : 'archived';
-      saveState(); render();
+      const cur = activeItem(id);
+      if (!cur) state.items[id] = { status: 'archived', myRating: 0, note: '', reminderDate: '', reminderLabel: '', updatedAt: new Date().toISOString() };
+      else {
+        state.items[id].status = cur.status === 'archived' ? 'watchlist' : 'archived';
+        state.items[id].updatedAt = new Date().toISOString();
+      }
+      saveState(true); render();
     }
 
     function exportState() {
       const payload = {
         exportedAt: new Date().toISOString(),
-        watchlist: Object.entries(state.items).map(([id, meta]) => {
+        watchlist: Object.entries(state.items).filter(([, m]) => !m.deleted).map(([id, meta]) => {
           const r = REVIEWS_DATA.find(x => x.id === id);
           return { id, title: r?.title, guardianStars: r?.stars, ...meta };
         })
@@ -380,7 +602,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function openModal(id) {
       editingId = id;
       const review = REVIEWS_DATA.find(r => r.id === id);
-      const userMeta = state.items[id] || {
+      const userMeta = activeItem(id) || {
         status: 'watchlist', myRating: 0, note: '',
         reminderDate: review.ticketEvent?.date || review.releaseDate || '',
         reminderLabel: review.ticketEvent?.type || 'Release'
@@ -412,13 +634,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         myRating: modalRating,
         note: document.getElementById('modal-note').value.trim(),
         reminderDate: document.getElementById('modal-reminder-date').value,
-        reminderLabel: document.getElementById('modal-reminder-label').value.trim()
+        reminderLabel: document.getElementById('modal-reminder-label').value.trim(),
+        updatedAt: new Date().toISOString()
       };
-      saveState(); closeModal(); render();
+      saveState(true); closeModal(); render();
     }
 
     function removeFromWatchlist() {
-      if (editingId && state.items[editingId]) { delete state.items[editingId]; saveState(); }
+      if (editingId && state.items[editingId]) {
+        state.items[editingId] = { deleted: true, updatedAt: new Date().toISOString() };
+        saveState(true);
+      }
       closeModal(); render();
     }
 
@@ -429,7 +655,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function renderStats() {
       const fiveStarCount = REVIEWS_DATA.filter(r => r.stars === 5).length;
-      const entries = Object.values(state.items);
+      const entries = Object.values(state.items).filter(i => !i.deleted);
       const stats = [
         { label: 'Reviews (6-Mo Window)', value: REVIEWS_DATA.length, sub: `${fiveStarCount} rated 5★` },
         { label: 'On Watchlist', value: entries.filter(i => i.status === 'watchlist').length, sub: 'To watch' },
@@ -446,7 +672,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function renderReviewCard(r) {
-      const userItem = state.items[r.id];
+      const userItem = activeItem(r.id);
       const badge = formatBadgeDate(r.releaseDate);
       const statusPill = userItem
         ? userItem.status === 'seen' ? '<span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--success)]/15 text-[var(--success)]">Seen</span>'
@@ -518,7 +744,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <div class="divide-y divide-[var(--border)]">
             ${list.map(r => {
-              const userItem = state.items[r.id];
+              const userItem = activeItem(r.id);
               const badge = formatBadgeDate(r.releaseDate);
               return `
                 <div class="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -556,7 +782,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const reminders = [];
       REVIEWS_DATA.forEach(r => {
         if (r.ticketEvent) reminders.push({ id: r.id, title: r.title, stars: r.stars, date: r.ticketEvent.date, kind: r.ticketEvent.type, detail: `${r.ticketEvent.venue} — ${r.ticketEvent.note}`, source: 'Ticket / Presale' });
-        const u = state.items[r.id];
+        const u = activeItem(r.id);
         if (u?.reminderDate) reminders.push({ id: r.id, title: r.title, stars: r.stars, date: u.reminderDate, kind: u.reminderLabel || 'Personal Reminder', detail: `${r.platform}${u.note ? ' — ' + u.note : ''}`, source: 'My Reminder' });
       });
       reminders.sort((a, b) => a.date.localeCompare(b.date));
@@ -595,6 +821,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function renderWatchlistTab() {
       const entries = Object.entries(state.items)
+        .filter(([, meta]) => !meta.deleted)
         .map(([id, meta]) => ({ review: REVIEWS_DATA.find(r => r.id === id), meta }))
         .filter(x => x.review)
         .filter(x => state.watchlistFilter === 'all' || x.meta.status === state.watchlistFilter);
@@ -719,6 +946,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     render();
+    if (syncConfig.token) syncPull(false);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && syncConfig.token) syncPull(false);
+    });
   </script>
 </body>
 </html>
