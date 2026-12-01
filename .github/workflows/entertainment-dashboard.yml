@@ -2,7 +2,7 @@ name: Entertainment Dashboard
 
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "23 6,18 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -43,8 +43,11 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: python -m src.fetch_guardian --days 180 --out data/reviews.json
 
+      - name: Fetch Experiences & Points events
+        run: python -m src.fetch_experiences --out data/experiences.json
+
       - name: Build static dashboard
-        run: python -m src.build_dashboard --data data/reviews.json --out dist/index.html
+        run: python -m src.build_dashboard --data data/reviews.json --experiences data/experiences.json --out dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

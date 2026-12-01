@@ -131,3 +131,19 @@ def test_enrich_with_tmdb_populates_poster_genre_runtime_trailer_and_platform():
     assert enriched["runtime"] == "1h 58m"
     assert enriched["trailerUrl"] == "https://www.youtube.com/watch?v=xyz123"
     assert enriched["platform"] == "MUBI"
+
+
+def test_is_uk_location_highlights_uk_events():
+    from src.fetch_experiences import curated_experiences_fallback, is_uk_location
+
+    assert is_uk_location("London, UK") is True
+    assert is_uk_location("Silverstone, UK") is True
+    assert is_uk_location("Tokyo, Japan") is False
+    assert is_uk_location("Paris, France") is False
+
+    events = curated_experiences_fallback()
+    assert any(e["isUK"] for e in events)
+    assert any(not e["isUK"] for e in events)
+    # UK events are sorted first
+    first_non_uk = next(i for i, e in enumerate(events) if not e["isUK"])
+    assert all(e["isUK"] for e in events[:first_non_uk])

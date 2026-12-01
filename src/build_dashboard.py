@@ -124,6 +124,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button data-tab="watchlist" onclick="setTab('watchlist')" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition">
         My Watchlist &amp; Archive
       </button>
+      <button data-tab="experiences" onclick="setTab('experiences')" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition">
+        Experiences &amp; Points (UK)
+      </button>
     </nav>
 
     <!-- Filters Bar -->
@@ -220,6 +223,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     const STORAGE_KEY = 'guardian_entertainment_dashboard_v1';
     const GENERATED_AT = '__GENERATED_AT__';
     const REVIEWS_DATA = __REVIEWS_JSON__;
+    const EXPERIENCES_DATA = __EXPERIENCES_JSON__;
 
     let state = loadState();
     let editingId = null;
@@ -228,9 +232,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return { expSource: 'all', expUkOnly: false, ...parsed };
+        }
       } catch (e) {}
-      return { activeTab: 'reviews', watchlistFilter: 'all', items: {} };
+      return { activeTab: 'reviews', watchlistFilter: 'all', expSource: 'all', expUkOnly: false, items: {} };
     }
 
     function saveState() {
@@ -627,6 +634,73 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       `;
     }
 
+    function setExpSource(src) { state.expSource = src; saveState(); render(); }
+    function toggleExpUkOnly() { state.expUkOnly = !state.expUkOnly; saveState(); render(); }
+
+    function renderExperiencesTab() {
+      const portals = [
+        { name: 'Amex Experiences UK', url: 'https://www.americanexpress.com/en-gb/benefits/entertainment/' },
+        { name: 'Mastercard Priceless', url: 'https://www.priceless.com/' },
+        { name: 'Marriott Bonvoy Moments', url: 'https://moments.marriottbonvoy.com/en-us/search' }
+      ];
+      const sources = ['all', 'Amex Experiences', 'Mastercard Priceless', 'Marriott Bonvoy Moments'];
+      const list = EXPERIENCES_DATA.filter(e => {
+        if (state.expSource !== 'all' && e.source !== state.expSource) return false;
+        if (state.expUkOnly && !e.isUK) return false;
+        return true;
+      });
+      const ukCount = EXPERIENCES_DATA.filter(e => e.isUK).length;
+
+      return `
+        <div class="space-y-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold">Experiences &amp; Points Monitor <span class="ml-1.5 px-2 py-0.5 rounded text-[11px] bg-[var(--warning)]/20 text-[var(--warning)] border border-[var(--warning)]/40">🇬🇧 ${ukCount} UK Events Highlighted</span></h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Amex Experiences UK, Mastercard Priceless &amp; Marriott Bonvoy Moments — UK locations are highlighted and sorted first.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${portals.map(p => `<a href="${p.url}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded text-xs font-medium border border-[var(--border)] text-[var(--link)] hover:border-[var(--primary)]">${p.name} ↗</a>`).join('')}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${sources.map(s => `<button onclick="setExpSource('${s}')" class="px-3 py-1 rounded-md text-xs font-medium border ${state.expSource === s ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'bg-[var(--card)] border-[var(--border)]'}">${s === 'all' ? 'All Portals' : s}</button>`).join('')}
+            </div>
+            <button onclick="toggleExpUkOnly()" class="px-3 py-1 rounded-md text-xs font-semibold border ${state.expUkOnly ? 'bg-[var(--warning)] text-black border-[var(--warning)]' : 'bg-[var(--card)] border-[var(--border)] text-[var(--warning)]'}">
+              ${state.expUkOnly ? '✓ Showing UK Only' : '🇬🇧 Highlight / UK Only'}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            ${list.map(e => `
+              <article class="bg-[var(--card)] rounded-lg p-3.5 flex flex-col justify-between gap-2.5 border ${e.isUK ? 'border-[var(--warning)] shadow-[0_0_0_1px_rgba(251,191,36,0.25)]' : 'border-[var(--border)]'}">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)]">${e.source}</span>
+                    ${e.isUK
+                      ? '<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-[var(--warning)]/20 text-[var(--warning)] border border-[var(--warning)]/50">🇬🇧 UK EVENT</span>'
+                      : `<span class="px-2 py-0.5 rounded text-[11px] text-[var(--muted-foreground)] border border-[var(--border)]">${e.location}</span>`}
+                  </div>
+                  <h3 class="text-sm font-bold leading-snug"><a href="${e.url}" target="_blank" rel="noopener noreferrer" class="hover:underline">${e.title}</a></h3>
+                  <p class="text-xs text-[var(--foreground)]/90">${e.summary}</p>
+                  <div class="text-[11px] text-[var(--muted-foreground)] space-y-0.5 pt-1">
+                    <div><strong class="text-[var(--foreground)]">Location:</strong> ${e.location}</div>
+                    <div><strong class="text-[var(--foreground)]">Access / Cost:</strong> ${e.cost} • ${e.category}</div>
+                    <div><strong class="text-[var(--foreground)]">Timing:</strong> ${e.date}</div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
+                  <a href="${e.url}" target="_blank" rel="noopener noreferrer" class="font-medium text-[var(--link)] hover:underline">Open Portal ↗</a>
+                  ${/^\d{4}-\d{2}-\d{2}$/.test(e.date) ? `<a href="${googleCalendarUrl(e.title, e.date, `${e.source} — ${e.location} (${e.cost})`)}" target="_blank" rel="noopener noreferrer" class="font-medium text-[var(--primary)] hover:underline">+ Google Calendar</a>` : ''}
+                </div>
+              </article>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       populatePlatformFilter();
       renderStats();
@@ -641,6 +715,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       else if (state.activeTab === 'top-rated') main.innerHTML = renderTopRatedTab();
       else if (state.activeTab === 'reminders') main.innerHTML = renderRemindersTab();
       else if (state.activeTab === 'watchlist') main.innerHTML = renderWatchlistTab();
+      else if (state.activeTab === 'experiences') main.innerHTML = renderExperiencesTab();
     }
 
     render();
@@ -666,8 +741,8 @@ def _compact_item(r: dict) -> dict:
     }
 
 
-def build_dashboard(data_path: Path, out_path: Path) -> Path:
-    """Render static HTML dashboard and machine-readable JSON endpoints from reviews JSON."""
+def build_dashboard(data_path: Path, out_path: Path, experiences_path: Path | None = None) -> Path:
+    """Render static HTML dashboard and machine-readable JSON endpoints from reviews & experiences JSON."""
     payload = json.loads(data_path.read_text(encoding="utf-8"))
     reviews = payload.get("reviews") or []
     generated_at = payload.get("generatedAt") or "2026-11-25"
@@ -675,8 +750,15 @@ def build_dashboard(data_path: Path, out_path: Path) -> Path:
     mode = (payload.get("mode") or "demo").upper()
     mode_badge = "LIVE GUARDIAN API" if mode == "LIVE" else "DEMO DATA (SET GUARDIAN_API_KEY)"
 
+    exp_payload = {}
+    experiences: list[dict] = []
+    if experiences_path and experiences_path.exists():
+        exp_payload = json.loads(experiences_path.read_text(encoding="utf-8"))
+        experiences = exp_payload.get("events") or []
+
     html_out = (
         HTML_TEMPLATE.replace("__REVIEWS_JSON__", json.dumps(reviews))
+        .replace("__EXPERIENCES_JSON__", json.dumps(experiences))
         .replace("__GENERATED_AT__", generated_at)
         .replace("__LOOKBACK_DAYS__", lookback_days)
         .replace("__MODE_BADGE__", mode_badge)
@@ -688,6 +770,8 @@ def build_dashboard(data_path: Path, out_path: Path) -> Path:
     api_dir = out_path.parent / "api"
     api_dir.mkdir(parents=True, exist_ok=True)
     (api_dir / "reviews.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    if exp_payload:
+        (api_dir / "experiences.json").write_text(json.dumps(exp_payload, indent=2), encoding="utf-8")
 
     ref_date = date.fromisoformat(generated_at)
     cutoff_7 = (ref_date - timedelta(days=7)).isoformat()
@@ -699,6 +783,7 @@ def build_dashboard(data_path: Path, out_path: Path) -> Path:
         [_compact_item(r) for r in reviews if (r.get("releaseDate") or "") >= generated_at and (r.get("stars") or 0) >= 4],
         key=lambda x: x["releaseDate"] or "",
     )
+    uk_experiences = [e for e in experiences if e.get("isUK")]
 
     summary = {
         "generatedAt": generated_at,
@@ -711,6 +796,8 @@ def build_dashboard(data_path: Path, out_path: Path) -> Path:
         "topRatedLast7Days": top_7d[:25],
         "topRatedLast30Days": top_30d[:50],
         "upcomingTopRated": upcoming[:25],
+        "ukExperiencesCount": len(uk_experiences),
+        "ukExperiences": uk_experiences,
     }
     (api_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
@@ -720,9 +807,10 @@ def build_dashboard(data_path: Path, out_path: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build entertainment dashboard HTML.")
     parser.add_argument("--data", type=Path, default=Path("data/reviews.json"), help="Input JSON path.")
+    parser.add_argument("--experiences", type=Path, default=Path("data/experiences.json"), help="Input experiences JSON path.")
     parser.add_argument("--out", type=Path, default=Path("dist/index.html"), help="Output HTML path.")
     args = parser.parse_args()
-    out = build_dashboard(args.data, args.out)
+    out = build_dashboard(args.data, args.out, args.experiences)
     print(f"Built dashboard at {out}")
 
 
